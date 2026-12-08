@@ -12,12 +12,16 @@
   const contactForm = document.getElementById('contact-form');
   const cmdTrigger = document.getElementById('cmd-trigger');
   const cmdBackdrop = document.getElementById('cmd-backdrop');
+  const cmdDialog = cmdBackdrop ? cmdBackdrop.querySelector('.cmd-dialog') : null;
   const cmdInput = document.getElementById('cmd-input');
   const cmdItems = Array.from(document.querySelectorAll('.cmd-item'));
   const cmdGroups = Array.from(document.querySelectorAll('.cmd-group-label'));
   const revealEls = Array.from(document.querySelectorAll('.reveal'));
   const toastEl = document.getElementById('toast');
   const yearEl = document.getElementById('current-year');
+
+  const prefersReducedMotion = () =>
+    Boolean(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
 
   let toastTimer = null;
 
@@ -59,8 +63,7 @@
   }
 
   function initSpotlight() {
-    const reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (reduceMotion) return;
+    if (prefersReducedMotion()) return;
 
     surfaceCards.forEach((card) => {
       card.addEventListener('mousemove', (event) => {
@@ -71,11 +74,10 @@
     });
   }
 
-  function initScrollReveal() {
+  function initFallbackReveal() {
     if (!revealEls.length) return;
-    const reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-    if (reduceMotion || !('IntersectionObserver' in window)) {
+    if (prefersReducedMotion() || !('IntersectionObserver' in window)) {
       revealEls.forEach((el) => el.classList.add('is-visible'));
       return;
     }
@@ -97,6 +99,185 @@
     });
   }
 
+  function animateTelemetryWithAnime() {
+    if (prefersReducedMotion() || typeof window.anime !== 'function') return;
+
+    const anime = window.anime;
+    const heroFigure = document.querySelector('.metric-figure');
+    const telemetryVals = Array.from(document.querySelectorAll('.telemetry-val'));
+    const telemetryRows = Array.from(document.querySelectorAll('.telemetry-row'));
+
+    if (heroFigure) {
+      const target = parseInt(heroFigure.textContent.trim(), 10);
+      if (!Number.isNaN(target)) {
+        const counter = { val: 0 };
+        heroFigure.textContent = '0';
+        anime({
+          targets: counter,
+          val: target,
+          round: 1,
+          duration: 1050,
+          delay: 220,
+          easing: 'easeOutExpo',
+          update: () => {
+            heroFigure.textContent = String(counter.val);
+          }
+        });
+      }
+    }
+
+    telemetryVals.forEach((el, idx) => {
+      const raw = el.textContent.trim();
+      const match = raw.match(/^([^0-9]*)(\d+)(.*)$/);
+      if (!match) return;
+      const [, prefix, numStr, suffix] = match;
+      const target = parseInt(numStr, 10);
+      const counter = { val: 0 };
+      el.textContent = `${prefix}0${suffix}`;
+      anime({
+        targets: counter,
+        val: target,
+        round: 1,
+        duration: 950,
+        delay: 280 + idx * 75,
+        easing: 'easeOutExpo',
+        update: () => {
+          el.textContent = `${prefix}${counter.val}${suffix}`;
+        }
+      });
+    });
+
+    if (telemetryRows.length) {
+      anime({
+        targets: telemetryRows,
+        opacity: [0, 1],
+        translateX: [-10, 0],
+        duration: 520,
+        delay: anime.stagger(65, { start: 240 }),
+        easing: 'easeOutCubic'
+      });
+    }
+  }
+
+  function initMotionChoreography() {
+    const hasGsap = typeof window.gsap === 'object' || typeof window.gsap === 'function';
+    const hasScrollTrigger = typeof window.ScrollTrigger !== 'undefined';
+    const hasAnime = typeof window.anime === 'function';
+
+    if (!hasGsap || !hasScrollTrigger || prefersReducedMotion()) {
+      initFallbackReveal();
+      if (hasAnime && !prefersReducedMotion()) {
+        animateTelemetryWithAnime();
+      }
+      return;
+    }
+
+    const gsap = window.gsap;
+    const ScrollTrigger = window.ScrollTrigger;
+
+    root.classList.add('has-gsap');
+    gsap.registerPlugin(ScrollTrigger);
+
+    const mm = gsap.matchMedia();
+
+    mm.add('(prefers-reduced-motion: no-preference)', () => {
+      // Hero entrance timeline
+      const heroTl = gsap.timeline({ defaults: { ease: 'power3.out' } });
+      heroTl
+        .from('.status-badge', { y: 12, opacity: 0, duration: 0.5 })
+        .from('.hero-title', { y: 20, opacity: 0, duration: 0.72 }, '-=0.35')
+        .from('.hero-lead', { y: 16, opacity: 0, duration: 0.65 }, '-=0.48')
+        .from('.hero-actions > *', { y: 12, opacity: 0, duration: 0.5, stagger: 0.06, clearProps: 'transform' }, '-=0.45')
+        .from('.telemetry-panel', { y: 20, scale: 0.985, opacity: 0, duration: 0.72, clearProps: 'transform' }, '-=0.62');
+
+      // Subtle atmospheric scroll parallax
+      gsap.to('.ambient-glow', {
+        y: -55,
+        ease: 'none',
+        scrollTrigger: {
+          trigger: 'body',
+          start: 'top top',
+          end: 'bottom bottom',
+          scrub: 1.2
+        }
+      });
+
+      // Section intro headings
+      gsap.utils.toArray('.section-intro.reveal').forEach((intro) => {
+        gsap.from(intro, {
+          y: 18,
+          opacity: 0,
+          duration: 0.62,
+          ease: 'power3.out',
+          clearProps: 'transform',
+          scrollTrigger: {
+            trigger: intro,
+            start: 'top 90%',
+            once: true
+          }
+        });
+      });
+
+      // Batched surface card reveals
+      ScrollTrigger.batch('.surface-card.reveal', {
+        start: 'top 90%',
+        once: true,
+        onEnter: (batch) => {
+          gsap.from(batch, {
+            y: 22,
+            opacity: 0,
+            duration: 0.68,
+            stagger: 0.08,
+            ease: 'power3.out',
+            clearProps: 'transform'
+          });
+        }
+      });
+
+      // Segmented control reveal
+      const segControl = document.querySelector('.segmented-control');
+      if (segControl) {
+        gsap.from(segControl, {
+          y: 12,
+          opacity: 0,
+          duration: 0.5,
+          ease: 'power2.out',
+          clearProps: 'transform',
+          scrollTrigger: {
+            trigger: segControl,
+            start: 'top 90%',
+            once: true
+          }
+        });
+      }
+
+      // Anime.js telemetry count-up + skill token stagger
+      animateTelemetryWithAnime();
+
+      if (hasAnime) {
+        const skillsSection = document.getElementById('skills');
+        const skillTokens = skillsSection ? Array.from(skillsSection.querySelectorAll('.token-row span')) : [];
+        if (skillsSection && skillTokens.length) {
+          ScrollTrigger.create({
+            trigger: skillsSection,
+            start: 'top 82%',
+            once: true,
+            onEnter: () => {
+              window.anime({
+                targets: skillTokens,
+                opacity: [0, 1],
+                translateY: [6, 0],
+                duration: 380,
+                delay: window.anime.stagger(16, { start: 120 }),
+                easing: 'easeOutQuad'
+              });
+            }
+          });
+        }
+      }
+    });
+  }
+
   function initProjectFilters() {
     if (!segButtons.length || !projectCards.length) return;
 
@@ -109,13 +290,27 @@
           item.setAttribute('aria-selected', String(active));
         });
 
+        const matched = [];
         projectCards.forEach((card) => {
           const match = filter === 'all' || card.dataset.category === filter;
           card.classList.toggle('is-hidden', !match);
           if (match) {
             card.classList.add('is-visible');
+            matched.push(card);
           }
         });
+
+        if (!prefersReducedMotion() && typeof window.gsap !== 'undefined' && matched.length) {
+          window.gsap.fromTo(
+            matched,
+            { opacity: 0, y: 12, scale: 0.985 },
+            { opacity: 1, y: 0, scale: 1, duration: 0.36, stagger: 0.06, ease: 'power2.out', clearProps: 'transform' }
+          );
+        }
+
+        if (typeof window.ScrollTrigger !== 'undefined') {
+          window.ScrollTrigger.refresh();
+        }
       });
     });
   }
@@ -230,6 +425,19 @@
         group.style.display = '';
       });
       setSelected(cmdItems[0] || null);
+
+      if (!prefersReducedMotion() && cmdDialog && typeof window.anime === 'function') {
+        window.anime.remove(cmdDialog);
+        window.anime({
+          targets: cmdDialog,
+          opacity: [0, 1],
+          scale: [0.97, 1],
+          translateY: [-8, 0],
+          duration: 210,
+          easing: 'easeOutCubic'
+        });
+      }
+
       cmdInput.focus();
     }
 
@@ -335,7 +543,7 @@
 
   initTheme();
   initSpotlight();
-  initScrollReveal();
+  initMotionChoreography();
   initProjectFilters();
   initCopyTriggers();
   initContactForm();

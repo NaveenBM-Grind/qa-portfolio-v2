@@ -1354,6 +1354,16 @@ a:hover .arrow,
   transform: translateY(0);
 }
 
+html.has-gsap .reveal {
+  opacity: 1;
+  transform: none;
+  transition: none;
+}
+
+.ambient-glow {
+  will-change: transform;
+}
+
 /* Responsive */
 @media (max-width: 1024px) {
   .hero-grid {
